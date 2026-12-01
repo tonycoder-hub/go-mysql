@@ -823,8 +823,10 @@ func TestJSONPartialBinaryInvalidValue(t *testing.T) {
 		_, err := (&RowsEvent{}).decodeJSONPartialBinary(diff)
 		require.EqualError(t, err, tc.err)
 
-		d, err := (&RowsEvent{ignoreJSONDecodeErr: true}).decodeJSONPartialBinary(diff)
+		got, err := (&RowsEvent{ignoreJSONDecodeErr: true}).decodeJSONPartialBinary(diff)
 		require.NoError(t, err)
+		d, ok := got.(*JsonDiff)
+		require.True(t, ok)
 		require.Equal(t, "null", d.Value)
 	}
 }

@@ -895,7 +895,7 @@ const RowsEventStmtEndFlag = 0x01
 // - mysql.MYSQL_TYPE_VARCHAR: string
 // - mysql.MYSQL_TYPE_VAR_STRING: string
 // - mysql.MYSQL_TYPE_STRING: string
-// - mysql.MYSQL_TYPE_JSON: []byte / *replication.JsonDiff
+// - mysql.MYSQL_TYPE_JSON: []byte / *replication.JsonDiff / replication.JsonDiffs
 // - mysql.MYSQL_TYPE_GEOMETRY: []byte
 // - mysql.MYSQL_TYPE_VECTOR: []byte
 type RowsEvent struct {
@@ -1484,11 +1484,7 @@ func (e *RowsEvent) decodeValue(data []byte, tp byte, meta uint16, isPartial boo
 			v = []byte{}
 		} else {
 			if isPartial {
-				var diff *JsonDiff
-				diff, err = e.decodeJSONPartialBinary(data[meta:n])
-				if err == nil {
-					v = diff
-				}
+				v, err = e.decodeJSONPartialBinary(data[meta:n])
 			} else {
 				var d []byte
 				d, err = e.decodeJSONBinary(data[meta:n])
@@ -1927,6 +1923,8 @@ func (e *RowsEvent) Dump(w io.Writer) {
 			case []byte:
 				fmt.Fprintf(w, "%d:%q\n", j, dt)
 			case *JsonDiff:
+				fmt.Fprintf(w, "%d:%s\n", j, dt)
+			case JsonDiffs:
 				fmt.Fprintf(w, "%d:%s\n", j, dt)
 			default:
 				fmt.Fprintf(w, "%d:%#v\n", j, d)

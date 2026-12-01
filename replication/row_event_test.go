@@ -1263,6 +1263,69 @@ func TestRowsEventType(t *testing.T) {
 	}
 }
 
+func TestRowsEventPartialJSONMultipleDiffs(t *testing.T) {
+	newEvent := func() *RowsEvent {
+		return &RowsEvent{
+			eventType: PARTIAL_UPDATE_ROWS_EVENT,
+			Table: &TableMapEvent{
+				ColumnType: []byte{mysql.MYSQL_TYPE_JSON},
+				ColumnMeta: []uint16{4},
+			},
+			ColumnCount: 1,
+		}
+	}
+
+	t.Run("two replace diffs", func(t *testing.T) {
+		// $.a -> 1 and $.b -> 2, the two REPLACE diffs from issue #1251.
+		data := []byte{
+			0x01,                   // binlog_row_value_options: PARTIAL_JSON
+			0x01,                   // partial bitmap
+			0x00,                   // null bitmap
+			0x12, 0x00, 0x00, 0x00, // payload length 18
+			0x00, 0x03, 0x24, 0x2e, 0x61, 0x03, 0x05, 0x01, 0x00, // REPLACE $.a int16 1
+			0x00, 0x03, 0x24, 0x2e, 0x62, 0x03, 0x05, 0x02, 0x00, // REPLACE $.b int16 2
+		}
+		e := newEvent()
+		n, err := e.decodeImage(data, []byte{0x01}, EnumRowImageTypeUpdateAI)
+		require.NoError(t, err)
+		require.Equal(t, len(data), n)
+		require.Equal(t, JsonDiffs{
+			{Op: JsonDiffOperationReplace, Path: "$.a", Value: "1"},
+			{Op: JsonDiffOperationReplace, Path: "$.b", Value: "2"},
+		}, e.Rows[0][0])
+	})
+
+	t.Run("one replace diff", func(t *testing.T) {
+		data := []byte{
+			0x01,
+			0x01,
+			0x00,
+			0x09, 0x00, 0x00, 0x00, // payload length 9
+			0x00, 0x03, 0x24, 0x2e, 0x61, 0x03, 0x05, 0x01, 0x00, // REPLACE $.a int16 1
+		}
+		e := newEvent()
+		n, err := e.decodeImage(data, []byte{0x01}, EnumRowImageTypeUpdateAI)
+		require.NoError(t, err)
+		require.Equal(t, len(data), n)
+		require.Equal(t, &JsonDiff{Op: JsonDiffOperationReplace, Path: "$.a", Value: "1"}, e.Rows[0][0])
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		// The second diff is cut off after its path length.
+		data := []byte{
+			0x01,
+			0x01,
+			0x00,
+			0x0b, 0x00, 0x00, 0x00, // payload length 11
+			0x00, 0x03, 0x24, 0x2e, 0x61, 0x03, 0x05, 0x01, 0x00,
+			0x00, 0x03,
+		}
+		e := newEvent()
+		_, err := e.decodeImage(data, []byte{0x01}, EnumRowImageTypeUpdateAI)
+		require.ErrorIs(t, err, ErrCorruptedJSONDiff)
+	})
+}
+
 func TestRowsEventDecodeImageCorruptedJSONDiff(t *testing.T) {
 	// After image of a PARTIAL_UPDATE_ROWS_EVENT for a table with one JSON
 	// column. The JSON diff has an invalid operation.
